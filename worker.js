@@ -36,6 +36,19 @@ const ALLOWED_ORIGINS = [
 ];
 
 export default {
+    // KST 자정마다 Cron Trigger로 호출됨 (클릭 여부와 무관하게 자동 리셋)
+    async scheduled(event, env, ctx) {
+        const { FIREBASE_DB_URL, FIREBASE_SECRET } = env;
+        const sessionUrl = `${FIREBASE_DB_URL}/session.json?auth=${FIREBASE_SECRET}`;
+        const date = getKSTDateString();
+
+        await fetch(sessionUrl, {
+            method:  'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ count: 0, resetAt: getNextKSTMidnight(), date }),
+        });
+    },
+
     async fetch(request, env) {
         const origin = request.headers.get('Origin') || '';
         const corsOrigin = ALLOWED_ORIGINS.includes(origin)
