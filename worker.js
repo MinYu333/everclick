@@ -48,12 +48,68 @@ function getDailyHidden(date, salt) {
     return n;
 }
 
-function findMilestone(oldCount, newCount, hidden) {
+// 이번 요청으로 지나간 마일스톤 전부 (한 번에 여러 클릭이 오면 2개 이상일 수 있음)
+function findMilestones(oldCount, newCount, hidden) {
+    const found = [];
     for (let i = oldCount + 1; i <= newCount; i++) {
-        if (MILESTONES.includes(i)) return { milestone: i, isHidden: false };
-        if (i === hidden)           return { milestone: 'hidden', isHidden: true };
+        if (MILESTONES.includes(i)) found.push(String(i));
+        else if (i === hidden)      found.push('hidden');
     }
-    return { milestone: null, isHidden: false };
+    return found;
+}
+
+// ── 닉네임 등록권 ──
+// 마일스톤을 달성한 사람에게만 서명된 등록권을 주고, 그 등록권이 있어야 이름을 쓸 수 있음
+const CLAIM_TTL_MS  = 30 * 60 * 1000;   // 달성 후 30분 안에만 등록 가능
+const NAME_MAX_LEN  = 15;
+
+async function hmac(secret, message) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('everyclick-claim|' + secret),
+        { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+    return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// 비밀 값 비교: 글자가 어디서 틀렸는지 시간 차이로 알아낼 수 없게 끝까지 비교
+function safeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    let diff = a.length ^ b.length;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+    return diff === 0;
+}
+
+const claimMessage = (date, keys, ts) => `${date}|${keys.join(',')}|${ts}`;
+
+function isValidKey(key) {
+    return key === 'hidden' || MILESTONES.includes(Number(key)) && String(Number(key)) === key;
+}
+
+// 닉네임 정리 · 검사 (화면에서 하는 검사와 같게, 서버에서 한 번 더)
+function cleanName(raw) {
+    if (typeof raw !== 'string') return null;
+    const name = raw.normalize('NFC').trim();
+    if (name.length < 1 || name.length > NAME_MAX_LEN) return null;
+    if (/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/.test(name)) return null;       // 줄바꿈 등 제어 문자
+    if (!name.replace(/[\s\u200B-\u200F\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/g, '')) return null; // 보이지 않는 글자만
+    if (name === '익명') return null;
+    return name;
+}
+
+// ── 같은 IP 에서 너무 빠른 요청 막기 (Worker 한 대 안에서만 세는 간단한 방식) ──
+const RATE_WINDOW_MS = 10_000;
+const RATE_LIMITS    = { click: 30, name: 10 };   // 10초에 최대 몇 번
+const rateBuckets    = new Map();
+
+function isRateLimited(kind, ip) {
+    const now = Date.now();
+    if (rateBuckets.size > 5000) {
+        for (const [k, v] of rateBuckets) if (now - v.start > RATE_WINDOW_MS) rateBuckets.delete(k);
+    }
+    const key = kind + '|' + ip;
+    let b = rateBuckets.get(key);
+    if (!b || now - b.start > RATE_WINDOW_MS) { b = { start: now, n: 0 }; rateBuckets.set(key, b); }
+    b.n++;
+    return b.n > RATE_LIMITS[kind];
 }
 
 const ALLOWED_ORIGINS = [
@@ -107,7 +163,7 @@ export default {
 
         // ── 관리자 전용: 오늘의 히든 숫자 확인 ──
         if (request.method === 'GET' && url.pathname === '/admin') {
-            if (!ADMIN_KEY || url.searchParams.get('key') !== ADMIN_KEY) {
+            if (!ADMIN_KEY || !safeEqual(url.searchParams.get('key') ?? '', ADMIN_KEY)) {
                 return new Response('Unauthorized', { status: 401 });
             }
             const date   = getKSTDateString();
@@ -117,7 +173,7 @@ export default {
             });
         }
 
-        if (request.method !== 'POST' || url.pathname !== '/click') {
+        if (request.method !== 'POST' || (url.pathname !== '/click' && url.pathname !== '/name')) {
             return new Response('Not Found', { status: 404, headers: corsHeaders });
         }
 
@@ -127,12 +183,54 @@ export default {
             return new Response('Forbidden', { status: 403, headers: corsHeaders });
         }
 
-        // 배치 클릭 수 (최대 10)
-        let clickCount = 1;
-        try {
-            const body = await request.json();
-            clickCount = Math.max(1, Math.min(parseInt(body.count) || 1, 10));
-        } catch {}
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
+            status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+
+        let body = {};
+        try { body = await request.json(); } catch {}
+
+        // ── 닉네임 등록 ──
+        if (url.pathname === '/name') {
+            if (isRateLimited('name', ip)) return json({ error: 'too_many' }, 429);
+            const name  = cleanName(body.name);
+            const claim = body.claim;
+            if (!name) return json({ error: 'bad_name' }, 400);
+            if (!claim || typeof claim.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(claim.date)
+                || !Array.isArray(claim.keys) || claim.keys.length < 1 || claim.keys.length > 5
+                || !claim.keys.every(k => typeof k === 'string' && isValidKey(k))
+                || !Number.isSafeInteger(claim.ts) || typeof claim.sig !== 'string') {
+                return json({ error: 'bad_claim' }, 400);
+            }
+            const age = Date.now() - claim.ts;
+            if (age < -60_000 || age > CLAIM_TTL_MS) return json({ error: 'expired' }, 403);
+            const expected = await hmac(FIREBASE_SECRET, claimMessage(claim.date, claim.keys, claim.ts));
+            if (!safeEqual(claim.sig, expected)) return json({ error: 'bad_claim' }, 403);
+
+            let updated = 0;
+            for (const key of claim.keys) {
+                const mUrl = `${FIREBASE_DB_URL}/milestones/${claim.date}/${key}.json?auth=${FIREBASE_SECRET}`;
+                const cur  = await fetch(mUrl, { headers: { 'X-Firebase-ETag': 'true' } });
+                const etag = cur.headers.get('ETag');
+                const entry = await cur.json();
+                // 아직 '익명'일 때만 한 번 바꿀 수 있음 (날짜 · 히든 숫자는 서버 값 그대로)
+                if (!entry || entry.name !== '익명') continue;
+                const put = await fetch(mUrl, {
+                    method:  'PUT',
+                    headers: { 'Content-Type': 'application/json', 'if-match': etag },
+                    body:    JSON.stringify({ ...entry, name }),
+                });
+                if (put.ok) updated++;
+            }
+            return updated > 0 ? json({ ok: true, updated }) : json({ error: 'already_named' }, 409);
+        }
+
+        // ── 클릭 ──
+        if (isRateLimited('click', ip)) return json({ error: 'too_many' }, 429);
+
+        // 묶음 클릭 수 (화면은 1초에 한 번 모아서 보냄, 최대 20)
+        const clickCount = Math.max(1, Math.min(parseInt(body.count) || 1, 20));
 
         const sessionUrl = `${FIREBASE_DB_URL}/session.json?auth=${FIREBASE_SECRET}`;
 
@@ -169,10 +267,9 @@ export default {
                 return new Response('Firebase error', { status: 500, headers: corsHeaders });
             }
 
-            const { milestone, isHidden } = findMilestone(oldCount, newSession.count, hidden);
-
-            if (milestone !== null) {
-                const key  = isHidden ? 'hidden' : milestone;
+            // 지나간 마일스톤마다 '익명' 기록을 먼저 만들어 둠
+            const keys = findMilestones(oldCount, newSession.count, hidden);
+            for (const key of keys) {
                 const mUrl = `${FIREBASE_DB_URL}/milestones/${date}/${key}.json?auth=${FIREBASE_SECRET}`;
                 const existsRes = await fetch(mUrl);
                 if ((await existsRes.json()) === null) {
@@ -180,7 +277,7 @@ export default {
                         name: '익명',
                         date: new Date(now).toLocaleDateString('ko-KR'),
                     };
-                    if (isHidden) entry.hiddenNum = hidden;
+                    if (key === 'hidden') entry.hiddenNum = hidden;
                     await fetch(mUrl, {
                         method:  'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -188,6 +285,12 @@ export default {
                     });
                 }
             }
+            // 팝업에는 첫 번째 마일스톤을 보여 주고, 등록한 이름은 이번에 지나간 마일스톤 모두에 들어감
+            const milestone = keys.length ? (keys[0] === 'hidden' ? 'hidden' : Number(keys[0])) : null;
+            const isHidden  = milestone === 'hidden';
+            const claim     = keys.length
+                ? { date, keys, ts: now, sig: await hmac(FIREBASE_SECRET, claimMessage(date, keys, now)) }
+                : null;
 
             // 국가별 클릭 집계 (통계용, best-effort)
             try {
@@ -207,6 +310,7 @@ export default {
                 milestone,
                 isHidden,
                 hiddenActualNum: isHidden ? hidden : null,
+                claim,
                 date,
                 resetAt:         newSession.resetAt,
             }), {

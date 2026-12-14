@@ -1,2 +1,6 @@
 /sitemap.xml
   Content-Type: text/xml; charset=UTF-8
+
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'

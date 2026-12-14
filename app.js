@@ -2,7 +2,7 @@ import { db } from './firebase-config.js';
 import { LANG } from './i18n.js';
 import { detectLang, langInfo as langOf, applyDocumentLang, initLangMenu } from './lang.js';
 import {
-    ref, onValue, set, get
+    ref, onValue
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
 
 const WORKER_URL   = 'https://everclick-worker.ck08273.workers.dev';
@@ -93,6 +93,11 @@ const sessionRef = ref(db, 'session');
 let currentMilestone       = null;
 let isProcessing           = false;
 let pendingClicks          = 0;
+let flushTimer             = null;   // 다음 전송 예약
+let lastSentAt             = 0;
+let currentClaim           = null;   // 서버가 준 닉네임 등록권
+const SEND_GAP_MS          = 1000;   // 클릭은 1초에 한 번 모아서 보냄 (서버 요청 수 절약)
+const MAX_BATCH            = 20;     // 한 번에 보내는 최대 클릭 수 (서버와 같게)
 let pressingTimeout        = null;
 let latestServerCount      = 0;
 let displayedCount         = 0; // 화면 숫자 (언어마다 1,234 / 1.234 등 표기가 달라 글자에서 다시 읽지 않음)
@@ -488,15 +493,25 @@ clickBtn.addEventListener('click', e => {
     displayedCount += 1;
     totalCountEl.textContent = fmt(displayedCount);
 
-    if (isProcessing) {
-        pendingClicks++;
-        return;
-    }
-    flushClick();
+    pendingClicks++;
+    scheduleFlush();
 });
+
+// 보낼 클릭이 있으면, 마지막 전송 후 1초가 지난 뒤 모아서 보냄 (첫 클릭은 바로)
+function scheduleFlush() {
+    if (isProcessing || flushTimer || pendingClicks === 0) return;
+    const wait = Math.max(0, lastSentAt + SEND_GAP_MS - Date.now());
+    flushTimer = setTimeout(() => {
+        flushTimer = null;
+        const batch = Math.min(pendingClicks, MAX_BATCH);
+        pendingClicks -= batch;
+        flushClick(batch);
+    }, wait);
+}
 
 async function flushClick(count = 1) {
     isProcessing = true;
+    lastSentAt   = Date.now();
     try {
         const res = await fetch(`${WORKER_URL}/click`, {
             method:  'POST',
@@ -510,10 +525,11 @@ async function flushClick(count = 1) {
 
         const data = await res.json();
         latestServerCount = data.count; // Worker 응답에서 즉시 동기화
-        const { milestone, isHidden, hiddenActualNum } = data;
+        const { milestone, isHidden, hiddenActualNum, claim } = data;
 
-        if (milestone !== null && milestone !== undefined) {
+        if (milestone !== null && milestone !== undefined && claim) {
             currentMilestone = milestone;
+            currentClaim     = claim;
             openPopup(isHidden ? hiddenActualNum : milestone, isHidden);
         }
     } catch (err) {
@@ -521,9 +537,7 @@ async function flushClick(count = 1) {
     } finally {
         isProcessing = false;
         if (pendingClicks > 0) {
-            const batch = pendingClicks;
-            pendingClicks = 0;
-            flushClick(batch);
+            scheduleFlush();
         } else {
             // 모든 처리 완료 후 Firebase 실제값으로 동기화
             displayedCount  = latestServerCount;
@@ -563,6 +577,7 @@ function openPopup(milestone, isHidden) {
 function closePopup() {
     popupOverlay.hidden = true;
     currentMilestone    = null;
+    currentClaim        = null;
 }
 
 function shakeNicknameInput() {
@@ -583,7 +598,7 @@ btnRegister.addEventListener('click', async () => {
         shakeNicknameInput();
         return;
     }
-    if (!currentMilestone || isRegistering) return;
+    if (!currentMilestone || !currentClaim || isRegistering) return;
     isRegistering = true;
     try {
         await registerNickname(name);
@@ -597,18 +612,14 @@ btnRegister.addEventListener('click', async () => {
     }
 });
 
+// 닉네임은 서버(Worker)를 통해서만 저장됨: 마일스톤을 달성한 사람만 받은 등록권이 필요
 async function registerNickname(name) {
-
-    const date  = currentDate ?? getKSTDateString();
-    const key   = currentMilestone === 'hidden' ? 'hidden' : currentMilestone;
-    const mRef  = ref(db, `milestones/${date}/${key}`);
-    const entry = { name, date: new Date().toLocaleDateString('ko-KR') };
-    if (currentMilestone === 'hidden') {
-        const snap = await get(mRef);
-        const hiddenNum = snap.val()?.hiddenNum;
-        if (hiddenNum) entry.hiddenNum = hiddenNum;
-    }
-    await set(mRef, entry);
+    const res = await fetch(`${WORKER_URL}/name`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Click-Token': CLICK_TOKEN },
+        body:    JSON.stringify({ name, claim: currentClaim }),
+    });
+    if (!res.ok) throw new Error(`Worker ${res.status}`);
 }
 
 btnPass.addEventListener('click', closePopup);
