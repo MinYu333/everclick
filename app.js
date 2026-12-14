@@ -5,7 +5,7 @@ import {
     ref, onValue
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
 
-const WORKER_URL   = 'https://everclick-worker.ck08273.workers.dev';
+const WORKER_URL   = 'https://api.everyclick.app';
 const CLICK_TOKEN  = '_8EXouDjl8SYdjV9AHOP13p7tw8zQ8u2';
 
 const MILESTONES    = [10, 50, 100, 500, 1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000, 8_000, 9_000, 10_000, 50_000, 100_000];
