@@ -30,7 +30,9 @@ function findMilestone(oldCount, newCount, hidden) {
 }
 
 const ALLOWED_ORIGINS = [
-    'https://everclick.pages.dev',
+    'https://everyclick.app',
+    'https://www.everyclick.app',
+    'https://everclick.pages.dev', // 도메인 이전 기간 동안 유지
     'http://127.0.0.1:5500',
     'http://localhost:5500',
 ];
@@ -53,7 +55,7 @@ export default {
         const origin = request.headers.get('Origin') || '';
         const corsOrigin = ALLOWED_ORIGINS.includes(origin)
             ? origin
-            : 'https://everclick.pages.dev';
+            : 'https://everyclick.app';
 
         const corsHeaders = {
             'Access-Control-Allow-Origin':  corsOrigin,
