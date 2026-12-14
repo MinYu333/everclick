@@ -36,7 +36,15 @@
     <header>
         <div class="header-inner">
             <div class="site-name">EveryClick</div>
-            <button class="lang-btn" id="lang-btn" data-i18n="langBtn">EN</button>
+            <div class="lang-wrap">
+                <button class="lang-btn" id="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="lang-menu" aria-label="언어">
+                    <svg class="lang-globe" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                    </svg>
+                    <span id="lang-current">한국어</span>
+                </button>
+                <div class="lang-menu" id="lang-menu" role="menu" hidden></div>
+            </div>
         </div>
     </header>
 
@@ -139,6 +147,7 @@
             <a href="mailto:ck08273@naver.com" data-i18n="contactLink">문의하기</a>
         </nav>
         <p id="footer-text" data-i18n="footerText">EveryClick © 2026 · 함께 만드는 클릭의 역사</p>
+        <p class="footer-credit">Flag emoji: <a href="https://github.com/twitter/twemoji" target="_blank" rel="noopener">Twemoji</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
     </footer>
 
     <!-- 마일스톤 팝업 -->

@@ -1,4 +1,6 @@
 import { db } from './firebase-config.js';
+import { LANG } from './i18n.js';
+import { detectLang, langInfo as langOf, applyDocumentLang, initLangMenu } from './lang.js';
 import {
     ref, onValue, set, get
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
@@ -48,108 +50,26 @@ function getMilestoneTier(m) {
     return 1;
 }
 
-// ── 번역 ──
-const LANG = {
-    ko: {
-        counterLabel:        '오늘의 누적 클릭 수',
-        tagline:             '버튼을 눌러 함께 클릭의 역사를 만들어가세요',
-        sectionTitle:        '명예의 전당',
-        sectionDesc:         '특별한 순간의 주인공들',
-        footerText:          'EveryClick © 2026 · 함께 만드는 클릭의 역사',
-        mNumber:             n => `${n.toLocaleString('ko-KR')}번째`,
-        mPending:            '주인공을 기다리는 중...',
-        popupTitle:          '축하합니다!',
-        popupMsgBefore:      '당신이 ',
-        popupMsgAfter:       '번째 클릭의 주인공!',
-        popupMsgAfterHidden: '번째 히든 마일스톤의 주인공!',
-        popupSub:            '닉네임을 남겨 명예의 전당에 올라가세요',
-        placeholder:         '닉네임 (최대 15자)',
-        btnRegister:         '등록하기',
-        btnPass:             '건너뛰기',
-        countdownSuffix:     '후 초기화',
-        countdownInit:       '--:--:-- 후 초기화',
-        resetting:           '초기화 중...',
-        langBtn:             'EN',
-        howToTitle:          '사용 방법',
-        howToDesc:           '간단하게 참여해보세요',
-        step1Title:          '버튼 클릭',
-        step1Desc:           '화면 중앙의 버튼을 눌러 전체 클릭 수에 1을 더하세요.',
-        step2Title:          '실시간 공유',
-        step2Desc:           '전 세계 모든 방문자의 클릭이 실시간으로 합산됩니다.',
-        step3Title:          '주인공 등극',
-        step3Desc:           '특별한 클릭을 달성하면 명예의 전당에 이름이 올라가요.',
-        step4Title:          '히든 마일스톤',
-        step4Desc:           '매일 바뀌는 비밀 숫자를 맞히면 무지개 이름으로 명예의 전당에 오릅니다!',
-        faqTitle:            '자주 묻는 질문',
-        faq1q:               '클릭 수는 언제 초기화되나요?',
-        faq1a:               '한국 시간(KST) 기준 매일 자정 00:00에 초기화됩니다. 화면에 남은 시간이 카운트다운으로 표시됩니다.',
-        faq2q:               '명예의 전당이 뭔가요?',
-        faq2a:               '10, 50, 100, 500번째 등 특별한 클릭을 달성한 분의 닉네임이 기록되는 공간입니다. 매일 초기화됩니다.',
-        faq3q:               '여러 번 클릭해도 되나요?',
-        faq3a:               '제한 없이 클릭할 수 있어요. 함께 숫자를 쌓아가는 것이 목표입니다.',
-        faq4q:               '닉네임을 입력하지 않으면 어떻게 되나요?',
-        faq4a:               '건너뛰거나 창을 닫으면 자동으로 "익명"으로 기록됩니다.',
-        privacyLink:         '개인정보처리방침',
-        contactLink:         '문의하기',
-        hiddenLabel:         '???번째',
-        hiddenPending:       '히든 마일스톤을 노려보세요!',
-        hiddenAchieved:      n => `${n.toLocaleString('ko-KR')}번째 히든 마일스톤`,
-        countryTitle:        '국가별 클릭 순위',
-        countryDesc:         '오늘 함께 클릭한 나라들',
-        countryEmpty:        '아직 데이터가 없어요',
-    },
-    en: {
-        counterLabel:        "Today's Total Clicks",
-        tagline:             'Press the button and make click history together',
-        sectionTitle:        'Hall of Fame',
-        sectionDesc:         'Stars of special moments',
-        footerText:          'EveryClick © 2026 · Making click history together',
-        mNumber:             n => `No. ${n.toLocaleString('en-US')}`,
-        mPending:            'Waiting for a champion...',
-        popupTitle:          'Congratulations!',
-        popupMsgBefore:      "You're No. ",
-        popupMsgAfter:       '!',
-        popupMsgAfterHidden: ' Hidden Milestone!',
-        popupSub:            'Leave your nickname to enter the Hall of Fame',
-        placeholder:         'Nickname (max 15 chars)',
-        btnRegister:         'Register',
-        btnPass:             'Skip',
-        countdownSuffix:     'until reset',
-        countdownInit:       '--:--:-- until reset',
-        resetting:           'Resetting...',
-        langBtn:             '한국어',
-        howToTitle:          'How to Use',
-        howToDesc:           'Join in just a few steps',
-        step1Title:          'Click the Button',
-        step1Desc:           'Press the button in the center to add 1 to the total click count.',
-        step2Title:          'Shared in Real Time',
-        step2Desc:           'Clicks from all visitors around the world are tallied instantly.',
-        step3Title:          'Become the Star',
-        step3Desc:           'Hit a special milestone and your name enters the Hall of Fame.',
-        step4Title:          'Hidden Milestone',
-        step4Desc:           'Find the secret daily number and your name shines in rainbow in the Hall of Fame!',
-        faqTitle:            'FAQ',
-        faq1q:               'When does the count reset?',
-        faq1a:               'The count resets every day at midnight Korean Standard Time (KST). A countdown timer on screen shows the time remaining.',
-        faq2q:               'What is the Hall of Fame?',
-        faq2a:               'It records the nickname of whoever achieves a special milestone — 10th, 50th, 100th, 500th, and more. It resets daily.',
-        faq3q:               'Can I click more than once?',
-        faq3a:               'Absolutely! There are no limits. The goal is to build the number together.',
-        faq4q:               'What if I skip entering a nickname?',
-        faq4a:               'If you skip or close the popup, you will be recorded as "익명" (Anonymous) automatically.',
-        privacyLink:         'Privacy Policy',
-        contactLink:         'Contact',
-        hiddenLabel:         '??? th',
-        hiddenPending:       'Can you find the hidden milestone?',
-        hiddenAchieved:      n => `No. ${n.toLocaleString('en-US')} Hidden Milestone`,
-        countryTitle:        'Clicks by Country',
-        countryDesc:         'Countries clicking together today',
-        countryEmpty:        'No data yet',
-    }
-};
+// ── 언어 ──
+let currentLang = detectLang();
+const t       = () => LANG[currentLang];
+const langInfo = () => langOf(currentLang);
 
-let currentLang = navigator.language?.startsWith('ko') ? 'ko' : 'en';
-const t = () => LANG[currentLang];
+// 숫자는 언어별 자리 구분 기호로 표시 (예: 1,234 / 1.234 / 1 234)
+const fmt = n => Number(n).toLocaleString(langInfo().locale);
+
+// 저장된 날짜("2026. 12. 15.")를 현재 언어 형식으로 보여 줌
+function formatDate(raw) {
+    const m = /^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(raw ?? ''));
+    if (!m) return escapeHtml(raw ?? '');
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return escapeHtml(d.toLocaleDateString(langInfo().locale));
+}
+
+// 닉네임 표시: 서버에 저장된 "익명"은 각 언어의 '익명'으로
+function displayName(name) {
+    return name === '익명' ? t().anonymous : name;
+}
 
 // ── DOM ──
 const totalCountEl    = document.getElementById('total-count');
@@ -164,7 +84,6 @@ const btnRegister     = document.getElementById('btn-register');
 const btnPass         = document.getElementById('btn-pass');
 const milestonesGrid  = document.getElementById('milestones-grid');
 const hiddenTop       = document.getElementById('hidden-top');
-const langBtnEl       = document.getElementById('lang-btn');
 const countryListEl   = document.getElementById('country-list');
 const btnLegendEl     = document.getElementById('btn-legend');
 const chartOverlayEl  = document.getElementById('chart-overlay');
@@ -176,6 +95,7 @@ let isProcessing           = false;
 let pendingClicks          = 0;
 let pressingTimeout        = null;
 let latestServerCount      = 0;
+let displayedCount         = 0; // 화면 숫자 (언어마다 1,234 / 1.234 등 표기가 달라 글자에서 다시 읽지 않음)
 let nextResetAt            = null;
 let countdownInterval      = null;
 let currentDate            = null;
@@ -244,8 +164,17 @@ function getFlag(code) {
     ).join('');
 }
 
+// 나라 이름은 브라우저 내장 번역(Intl.DisplayNames)으로 모든 언어 지원
+const regionNamesCache = {};
 function getCountryName(code) {
-    return COUNTRY_NAMES[code]?.[currentLang] || code;
+    if (!code || code === 'XX') return '?';
+    try {
+        regionNamesCache[currentLang] ??= new Intl.DisplayNames([currentLang], { type: 'region' });
+        const name = regionNamesCache[currentLang].of(code);
+        if (name && name !== code) return name;
+    } catch { /* 오래된 브라우저 → 아래 표 사용 */ }
+    const table = COUNTRY_NAMES[code];
+    return (currentLang === 'ko' ? table?.ko : table?.en) || code;
 }
 
 function updateButtonChart() {
@@ -328,7 +257,7 @@ function renderCountryList() {
                     <div class="c-name">${escapeHtml(getCountryName(code))}</div>
                     <div class="c-bar-wrap"><div class="c-bar" style="width:${pct}%"></div></div>
                 </div>
-                <span class="c-count">${count.toLocaleString('ko-KR')}</span>
+                <span class="c-count">${fmt(count)}</span>
             </div>`;
     }).join('');
     updateButtonChart();
@@ -348,21 +277,42 @@ function setupCountryListener(date) {
 
 // ── 언어 전환 ──
 function applyLanguage() {
-    const l = t();
+    const l    = t();
+    // lang: 한자 글꼴(일본어/중국어/한국어) · 터키어 대문자 · 맞춤법 검사 등이 이 값을 따름
+    applyDocumentLang(currentLang);
+    document.title = l.pageTitle;
+    // 주소로 언어를 지정해 들어왔으면 개인정보처리방침도 같은 언어로
+    const privacyLink = document.querySelector('a[href^="privacy.html"]');
+    if (privacyLink && new URLSearchParams(location.search).has('lang')) {
+        privacyLink.href = `privacy.html?lang=${currentLang}`;
+    }
     document.querySelectorAll('[data-i18n]').forEach(el => {
-        const key = el.dataset.i18n;
-        if (l[key] !== undefined) el.textContent = l[key];
+        const value = l[el.dataset.i18n];
+        if (typeof value === 'string') el.textContent = value;
     });
     nicknameInput.placeholder = l.placeholder;
+    clickBtn.setAttribute('aria-label', l.clickAria);
+    langMenu.update(currentLang, l.langLabel);
+    totalCountEl.textContent = fmt(displayedCount);
     rerenderMilestoneCards();
     renderCountryList();
     updateButtonChart();
-    tickCountdown();
+    if (nextResetAt) tickCountdown();
+    else countdownEl.textContent = l.countdown('--:--:--');
+    // 팝업이 열려 있으면 문구도 바꿈
+    if (!popupOverlay.hidden && popupNumEl.dataset.value) {
+        popupNumEl.textContent     = fmt(popupNumEl.dataset.value);
+        popupMsgBefore.textContent = l.popupMsgBefore;
+        popupMsgAfter.textContent  = currentMilestone === 'hidden' ? l.popupMsgAfterHidden : l.popupMsgAfter;
+    }
 }
 
-langBtnEl.addEventListener('click', () => {
-    currentLang = currentLang === 'ko' ? 'en' : 'ko';
-    applyLanguage();
+const langMenu = initLangMenu({
+    onPick(code) {
+        if (!LANG[code]) return;
+        currentLang = code;
+        applyLanguage();
+    },
 });
 
 // ── 마일스톤 카드 ──
@@ -395,7 +345,7 @@ function rerenderMilestoneCards() {
             card.style.borderColor = '';
             card.innerHTML   = `
                 <span class="m-icon">🔒</span>
-                <div class="m-number" style="color:${color}">${t().mNumber(m)}</div>
+                <div class="m-number" style="color:${color}">${t().mNumber(fmt(m))}</div>
                 <div class="m-pending">${t().mPending}</div>
             `;
         }
@@ -422,13 +372,13 @@ function renderAchievedCard(milestone, data) {
     if (!card) return;
 
     if (milestone === 'hidden') {
-        const label = data.hiddenNum ? t().hiddenAchieved(data.hiddenNum) : t().hiddenLabel;
+        const label = data.hiddenNum ? t().hiddenAchieved(fmt(data.hiddenNum)) : t().hiddenLabel;
         card.className = 'milestone-card hidden-milestone achieved';
         card.innerHTML = `
             <span class="m-icon">🌈</span>
             <div class="m-number rainbow-text">${label}</div>
-            <div class="m-name rainbow-name">${escapeHtml(data.name)}</div>
-            <div class="m-date">${data.date}</div>
+            <div class="m-name rainbow-name" dir="auto">${escapeHtml(displayName(data.name))}</div>
+            <div class="m-date">${formatDate(data.date)}</div>
         `;
         return;
     }
@@ -448,9 +398,9 @@ function renderAchievedCard(milestone, data) {
 
     card.innerHTML = `
         <span class="m-icon${tier >= 4 ? ' m-icon-spin' : ''}">${icon}</span>
-        <div class="${numClass}" ${colStyle}>${t().mNumber(milestone)}</div>
-        <div class="${namClass}" ${colStyle}>${escapeHtml(data.name)}</div>
-        <div class="m-date">${data.date}</div>
+        <div class="${numClass}" ${colStyle}>${t().mNumber(fmt(milestone))}</div>
+        <div class="${namClass}" dir="auto" ${colStyle}>${escapeHtml(displayName(data.name))}</div>
+        <div class="m-date">${formatDate(data.date)}</div>
     `;
 }
 
@@ -490,9 +440,9 @@ onValue(sessionRef, snapshot => {
 
     latestServerCount = count;
     // 서버 카운트 + 아직 전송 안 된 클릭을 합산해 항상 반영 (다른 사람 클릭도 즉시 보임)
-    const current   = parseInt(totalCountEl.textContent.replace(/,/g, '')) || 0;
-    const displayed = Math.max(count + pendingClicks, current);
-    const formatted = displayed.toLocaleString('ko-KR');
+    const displayed = Math.max(count + pendingClicks, displayedCount);
+    displayedCount  = displayed;
+    const formatted = fmt(displayed);
     if (totalCountEl.textContent !== formatted) {
         totalCountEl.textContent = formatted;
         totalCountEl.classList.remove('bump');
@@ -522,7 +472,7 @@ function tickCountdown() {
     const m   = Math.floor((remaining % 3_600_000) / 60_000);
     const s   = Math.floor((remaining % 60_000) / 1_000);
     const pad = n => String(n).padStart(2, '0');
-    countdownEl.textContent = `${pad(h)}:${pad(m)}:${pad(s)} ${t().countdownSuffix}`;
+    countdownEl.textContent = t().countdown(`${pad(h)}:${pad(m)}:${pad(s)}`);
 }
 
 // ── 버튼 클릭 → Worker 호출 ──
@@ -535,8 +485,8 @@ clickBtn.addEventListener('click', e => {
     spawnRipple(e);
 
     // 클릭 즉시 숫자 +1
-    const current = parseInt(totalCountEl.textContent.replace(/,/g, '')) || 0;
-    totalCountEl.textContent = (current + 1).toLocaleString('ko-KR');
+    displayedCount += 1;
+    totalCountEl.textContent = fmt(displayedCount);
 
     if (isProcessing) {
         pendingClicks++;
@@ -576,7 +526,8 @@ async function flushClick(count = 1) {
             flushClick(batch);
         } else {
             // 모든 처리 완료 후 Firebase 실제값으로 동기화
-            const formatted = latestServerCount.toLocaleString('ko-KR');
+            displayedCount  = latestServerCount;
+            const formatted = fmt(latestServerCount);
             if (totalCountEl.textContent !== formatted) {
                 totalCountEl.textContent = formatted;
             }
@@ -599,8 +550,8 @@ function spawnRipple(e) {
 
 // ── 팝업 ──
 function openPopup(milestone, isHidden) {
-    const locale = currentLang === 'ko' ? 'ko-KR' : 'en-US';
-    popupNumEl.textContent     = milestone.toLocaleString(locale);
+    popupNumEl.dataset.value   = milestone;
+    popupNumEl.textContent     = fmt(milestone);
     popupMsgBefore.textContent = t().popupMsgBefore;
     popupMsgAfter.textContent  = isHidden ? t().popupMsgAfterHidden : t().popupMsgAfter;
     nicknameInput.value        = '';
@@ -614,17 +565,39 @@ function closePopup() {
     currentMilestone    = null;
 }
 
+function shakeNicknameInput() {
+    nicknameInput.classList.add('error');
+    nicknameInput.focus();
+    nicknameInput.addEventListener('animationend', () => {
+        nicknameInput.classList.remove('error');
+    }, { once: true });
+}
+
+let isRegistering = false;
+
 btnRegister.addEventListener('click', async () => {
-    const name = nicknameInput.value.trim();
-    if (!name) {
-        nicknameInput.classList.add('error');
-        nicknameInput.focus();
-        nicknameInput.addEventListener('animationend', () => {
-            nicknameInput.classList.remove('error');
-        }, { once: true });
+    // NFC: 같은 글자가 다른 방식으로 저장되는 것 방지 (예: 맥의 한글 자모 분리)
+    const name = nicknameInput.value.normalize('NFC').trim();
+    // 공백 · 보이지 않는 글자만 있는 이름은 막음
+    if (!name || !name.replace(/[\s​-‏⁠﻿]/g, '')) {
+        shakeNicknameInput();
         return;
     }
-    if (!currentMilestone) return;
+    if (!currentMilestone || isRegistering) return;
+    isRegistering = true;
+    try {
+        await registerNickname(name);
+        closePopup();
+    } catch (err) {
+        // 저장 실패(길이 초과 · 네트워크 등) → 창을 닫지 않고 다시 입력할 수 있게
+        console.error('닉네임 저장 실패:', err);
+        shakeNicknameInput();
+    } finally {
+        isRegistering = false;
+    }
+});
+
+async function registerNickname(name) {
 
     const date  = currentDate ?? getKSTDateString();
     const key   = currentMilestone === 'hidden' ? 'hidden' : currentMilestone;
@@ -636,17 +609,19 @@ btnRegister.addEventListener('click', async () => {
         if (hiddenNum) entry.hiddenNum = hiddenNum;
     }
     await set(mRef, entry);
-    closePopup();
-});
+}
 
 btnPass.addEventListener('click', closePopup);
 
 nicknameInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') btnRegister.click();
+    // 일본어 · 중국어 · 한국어 입력기에서 글자를 고르는 Enter 는 등록으로 치지 않음
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) btnRegister.click();
 });
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !popupOverlay.hidden) closePopup();
+    if (e.key !== 'Escape') return;
+    if (langMenu.close(true)) return;
+    if (!popupOverlay.hidden) closePopup();
 });
 
 function escapeHtml(text) {
@@ -656,3 +631,4 @@ function escapeHtml(text) {
 }
 
 initMilestoneCards();
+applyLanguage();

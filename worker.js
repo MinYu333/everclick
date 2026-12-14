@@ -10,6 +10,33 @@ function getKSTDateString() {
     return new Date(Date.now() + KST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+// 지난 기록 보관 기간 (개인정보처리방침에 적힌 기간과 같게 유지)
+const RETENTION_DAYS = 30;
+
+// 30일이 지난 날짜의 명예의 전당 · 나라별 기록 삭제
+async function deleteOldRecords(env) {
+    const { FIREBASE_DB_URL, FIREBASE_SECRET } = env;
+    // 오늘(KST)이 2026-12-31 이면 2026-12-01 보다 이전 날짜를 지움 → 최근 30일 + 오늘은 남음
+    const cutoff = new Date(Date.now() + KST_OFFSET_MS - RETENTION_DAYS * 86400000).toISOString().slice(0, 10);
+    const deleted = {};
+    for (const path of ['milestones', 'countries']) {
+        // shallow=true: 날짜 이름만 받아옴 (내용은 안 받음)
+        const res = await fetch(`${FIREBASE_DB_URL}/${path}.json?shallow=true&auth=${FIREBASE_SECRET}`);
+        if (!res.ok) continue;
+        const old = Object.keys((await res.json()) ?? {})
+            .filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key) && key < cutoff);
+        if (old.length === 0) continue;
+        // 여러 날짜를 한 번에 null 로 → 삭제
+        await fetch(`${FIREBASE_DB_URL}/${path}.json?auth=${FIREBASE_SECRET}`, {
+            method:  'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify(Object.fromEntries(old.map(key => [key, null]))),
+        });
+        deleted[path] = old;
+    }
+    return deleted;
+}
+
 function getDailyHidden(date, salt) {
     const [y, m, d] = date.split('-').map(Number);
     let h = (y * 366 + m) * 31 + d;
@@ -49,6 +76,13 @@ export default {
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify({ count: 0, resetAt: getNextKSTMidnight(), date }),
         });
+
+        // 리셋이 끝난 뒤 오래된 기록 정리 (실패해도 리셋에는 영향 없음, 다음 날 다시 시도)
+        try {
+            await deleteOldRecords(env);
+        } catch (err) {
+            console.error('old record cleanup failed:', err);
+        }
     },
 
     async fetch(request, env) {
